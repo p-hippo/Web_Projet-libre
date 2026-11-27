@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Visualiseur Audio (FFT)</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>Visualiseur Audio (FFT)</h1>
+      <p class="subtitle">Analyse fréquentielle et temporelle en temps réel via Web Audio API (<code>AnalyserNode</code>).</p>
+    </header>
+
+    <section class="controls">
+      <label class="file-label" for="audioFileInput">
+        Importer un fichier audio
+        <input type="file" id="audioFileInput" accept="audio/*">
+      </label>
+
+      <button type="button" id="demoTrackBtn">Lancer la piste de démo</button>
+    </section>
+
+    <section class="visualizer-section">
+      <div class="canvas-wrapper" id="canvasWrapper">
+        <canvas id="visualizerCanvas"></canvas>
+      </div>
+
+      <div class="fft-controls">
+        <label class="control-group">
+          <span>Style / Mode</span>
+          <select id="modeSelect">
+            <option value="fft" selected>Spectre FFT (Barres)</option>
+            <option value="waveform">Oscilloscope (Temporel)</option>
+          </select>
+        </label>
+
+        <label class="control-group">
+          <span>Taille FFT (N)</span>
+          <select id="fftSizeSelect">
+            <option value="256">256</option>
+            <option value="512">512</option>
+            <option value="1024">1024</option>
+            <option value="2048" selected>2048</option>
+            <option value="4096">4096</option>
+          </select>
+        </label>
+
+        <label class="control-group">
+          <span>Lissage : <strong id="smoothingValue">0.80</strong></span>
+          <input type="range" id="smoothingSlider" min="0" max="0.95" step="0.05" value="0.8">
+        </label>
+      </div>
+    </section>
+
+    <section class="player-section">
+      <p id="statusText" class="status">Aucune source chargée.</p>
+      <audio id="audioPlayer" controls crossorigin="anonymous"></audio>
+    </section>
+
+    <section class="specs" id="specsBox" hidden>
+      <h2>Paramètres de l'AnalyserNode</h2>
+      <ul>
+        <li>Fréquence d'échantillonnage (f<sub>s</sub>) : <strong id="specSampleRate">—</strong></li>
+        <li>Taille de la fenêtre (N) : <strong id="specFftSize">—</strong></li>
+        <li>Bandes fréquentielles (N / 2) : <strong id="specBinCount">—</strong></li>
+        <li>Résolution fréquentielle (Δf) : <strong id="specResolution">—</strong></li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>
