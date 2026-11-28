@@ -25,12 +25,14 @@
     <section class="visualizer-section">
       <div class="canvas-wrapper" id="canvasWrapper">
         <canvas id="visualizerCanvas"></canvas>
+        <button type="button" id="fullscreenBtn" class="fullscreen-btn">Plein écran</button>
       </div>
 
       <div class="fft-controls">
         <label class="control-group">
           <span>Style / Mode</span>
           <select id="modeSelect">
+            <option value="ncs">NoCopyrightSounds(Radial)</option>
             <option value="fft" selected>Spectre FFT (Barres)</option>
             <option value="waveform">Oscilloscope (Temporel)</option>
           </select>
@@ -51,6 +53,26 @@
           <span>Lissage : <strong id="smoothingValue">0.80</strong></span>
           <input type="range" id="smoothingSlider" min="0" max="0.95" step="0.05" value="0.8">
         </label>
+
+        <label class="control-group">
+          <span>Thème / Couleur</span>
+          <select id="themeSelect">
+            <option value="cyan" selected>Cyan / Électrique</option>
+            <option value="emerald">Émeraude</option>
+            <option value="violet">Violet / Néon</option>
+            <option value="amber">Ambre / Or</option>
+            <option value="crimson">Cramoisi / Rouge</option>
+            <option value="rose">Rose / Magenta</option>
+            <option value="white">Blanc pur</option>
+            <option value="rainbow">Arc-en-ciel</option>
+          </select>
+        </label>
+
+        <label class="control-group">
+          <span>Camera Shake : <strong id="shakeValue">100%</strong></span>
+          <input type="range" id="shakeSlider" min="0" max="200" step="10" value="100">
+        </label>
+      </div>
       </div>
     </section>
 
