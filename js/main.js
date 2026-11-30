@@ -3,14 +3,19 @@ import { AudioVisualizer } from './visualizer.js';
 
 const fileInput = document.getElementById('audioFileInput');
 const demoTrackBtn = document.getElementById('demoTrackBtn');
+const canvasWrapper = document.getElementById('canvasWrapper');
+const fullscreenBtn = document.getElementById('fullscreenBtn');
 const audioPlayer = document.getElementById('audioPlayer');
 const statusText = document.getElementById('statusText');
 
 const canvas = document.getElementById('visualizerCanvas');
 const modeSelect = document.getElementById('modeSelect');
+const themeSelect = document.getElementById('themeSelect');
 const fftSizeSelect = document.getElementById('fftSizeSelect');
 const smoothingSlider = document.getElementById('smoothingSlider');
 const smoothingValue = document.getElementById('smoothingValue');
+const shakeSlider = document.getElementById('shakeSlider');
+const shakeValue = document.getElementById('shakeValue');
 
 const specsBox = document.getElementById('specsBox');
 const specSampleRate = document.getElementById('specSampleRate');
@@ -24,6 +29,8 @@ const engine = new AudioEngine(
   Number(smoothingSlider.value)
 );
 const visualizer = new AudioVisualizer(canvas);
+
+visualizer.setShakeIntensity(Number(shakeSlider.value) / 100);
 
 let animationFrameId = null;
 
@@ -47,7 +54,12 @@ function updateSpecsDisplay() {
 
 function renderSingleFrame() {
   const mode = modeSelect.value;
-  if (mode === 'fft') {
+
+  if (mode === 'ncs') {
+    const frequencies = engine.getFrequencyData();
+    const specs = engine.getAudioSpecs();
+    visualizer.drawNCS(frequencies, specs, themeSelect.value);
+  } else if (mode === 'fft') {
     const frequencies = engine.getFrequencyData();
     const specs = engine.getAudioSpecs();
     visualizer.drawSpectrum(frequencies, specs);
@@ -69,10 +81,12 @@ function redrawIfIdle() {
 
 function startRenderLoop() {
   if (animationFrameId) cancelAnimationFrame(animationFrameId);
+
   const loop = () => {
     renderSingleFrame();
     animationFrameId = requestAnimationFrame(loop);
   };
+
   loop();
 }
 
@@ -80,6 +94,33 @@ function stopRenderLoop() {
   if (animationFrameId) {
     cancelAnimationFrame(animationFrameId);
     animationFrameId = null;
+  }
+}
+
+async function toggleFullscreen() {
+  try {
+    if (!document.fullscreenElement) {
+      await canvasWrapper.requestFullscreen();
+    } else {
+      await document.exitFullscreen();
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+async function togglePlayPause() {
+  if (!audioPlayer.src) return;
+
+  try {
+    if (audioPlayer.paused) {
+      await engine.resumeContext();
+      await audioPlayer.play();
+    } else {
+      audioPlayer.pause();
+    }
+  } catch (err) {
+    console.error(err);
   }
 }
 
@@ -108,8 +149,50 @@ demoTrackBtn.addEventListener('click', async () => {
   }
 });
 
-modeSelect.addEventListener('change', redrawIfIdle);
-window.addEventListener('resize', redrawIfIdle);
+modeSelect.addEventListener('change', () => {
+  redrawIfIdle();
+});
+
+themeSelect.addEventListener('change', () => {
+  redrawIfIdle();
+});
+
+fullscreenBtn.addEventListener('click', toggleFullscreen);
+
+document.addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+  const target = event.target;
+  const tag = target ? target.tagName : '';
+  const isFormField =
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    (tag === 'INPUT' && !['range', 'file'].includes(target.type)) ||
+    (target && target.isContentEditable);
+
+  if (isFormField) return;
+
+  if (event.code === 'Space') {
+    event.preventDefault();
+    togglePlayPause();
+  } else if (event.key.toLowerCase() === 'f' && !event.repeat) {
+    event.preventDefault();
+    toggleFullscreen();
+  }
+});
+
+document.addEventListener('fullscreenchange', () => {
+  const isFullscreen = document.fullscreenElement === canvasWrapper;
+  fullscreenBtn.textContent = isFullscreen ? 'Quitter plein écran' : 'Plein écran';
+  requestAnimationFrame(() => {
+    visualizer.resize();
+    redrawIfIdle();
+  });
+});
+
+window.addEventListener('resize', () => {
+  redrawIfIdle();
+});
 
 fftSizeSelect.addEventListener('change', (event) => {
   engine.setFftSize(event.target.value);
@@ -120,6 +203,12 @@ smoothingSlider.addEventListener('input', (event) => {
   const value = Number(event.target.value);
   smoothingValue.textContent = value.toFixed(2);
   engine.setSmoothing(value);
+});
+
+shakeSlider.addEventListener('input', (event) => {
+  const value = Number(event.target.value);
+  shakeValue.textContent = `${value} %`;
+  visualizer.setShakeIntensity(value / 100);
 });
 
 audioPlayer.addEventListener('play', async () => {

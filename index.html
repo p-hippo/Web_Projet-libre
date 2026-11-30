@@ -32,9 +32,23 @@
         <label class="control-group">
           <span>Style / Mode</span>
           <select id="modeSelect">
-            <option value="ncs">NoCopyrightSounds(Radial)</option>
+            <option value="ncs">NoCopyrightSounds (Radial)</option>
             <option value="fft" selected>Spectre FFT (Barres)</option>
             <option value="waveform">Oscilloscope (Temporel)</option>
+          </select>
+        </label>
+
+        <label class="control-group">
+          <span>Couleur du thème</span>
+          <select id="themeSelect">
+            <option value="#00f2ff" selected>Cyan (Electronic)</option>
+            <option value="#ff6b00">Orange (Trap Nation / House)</option>
+            <option value="#ef4444">Rouge (DubstepGutter / DnB)</option>
+            <option value="#f472b6">Rose (Syrex / Future Bass)</option>
+            <option value="#22c55e">Vert (Glitch Hop / Trap)</option>
+            <option value="#a855f7">Violet (Dubstep / Future House)</option>
+            <option value="#facc15">Jaune (Electro)</option>
+            <option value="#ffffff">Blanc (Classique / Multicolore)</option>
           </select>
         </label>
 
@@ -55,24 +69,9 @@
         </label>
 
         <label class="control-group">
-          <span>Thème / Couleur</span>
-          <select id="themeSelect">
-            <option value="cyan" selected>Cyan / Électrique</option>
-            <option value="emerald">Émeraude</option>
-            <option value="violet">Violet / Néon</option>
-            <option value="amber">Ambre / Or</option>
-            <option value="crimson">Cramoisi / Rouge</option>
-            <option value="rose">Rose / Magenta</option>
-            <option value="white">Blanc pur</option>
-            <option value="rainbow">Arc-en-ciel</option>
-          </select>
-        </label>
-
-        <label class="control-group">
-          <span>Camera Shake : <strong id="shakeValue">100%</strong></span>
+          <span>Camera shake : <strong id="shakeValue">100 %</strong></span>
           <input type="range" id="shakeSlider" min="0" max="200" step="10" value="100">
         </label>
-      </div>
       </div>
     </section>
 
@@ -91,6 +90,7 @@
       </ul>
     </section>
   </main>
+
+  <script type="module" src="js/main.js"></script>
 </body>
-<script type="module" src="js/main.js"></script>
 </html>
