@@ -1,8 +1,14 @@
 import { AudioEngine } from './audioEngine.js';
 import { AudioVisualizer } from './visualizer.js';
 
+const STYLED_MODES = new Set(['ncs']);
+
 const fileInput = document.getElementById('audioFileInput');
 const demoTrackBtn = document.getElementById('demoTrackBtn');
+const bgImageInput = document.getElementById('bgImageInput');
+const clearBgBtn = document.getElementById('clearBgBtn');
+const logoImageInput = document.getElementById('logoImageInput');
+const clearLogoBtn = document.getElementById('clearLogoBtn');
 const canvasWrapper = document.getElementById('canvasWrapper');
 const fullscreenBtn = document.getElementById('fullscreenBtn');
 const audioPlayer = document.getElementById('audioPlayer');
@@ -14,8 +20,11 @@ const themeSelect = document.getElementById('themeSelect');
 const fftSizeSelect = document.getElementById('fftSizeSelect');
 const smoothingSlider = document.getElementById('smoothingSlider');
 const smoothingValue = document.getElementById('smoothingValue');
+const blurSlider = document.getElementById('blurSlider');
+const blurValue = document.getElementById('blurValue');
 const shakeSlider = document.getElementById('shakeSlider');
 const shakeValue = document.getElementById('shakeValue');
+const trackTitleInput = document.getElementById('trackTitleInput');
 
 const specsBox = document.getElementById('specsBox');
 const specSampleRate = document.getElementById('specSampleRate');
@@ -30,15 +39,26 @@ const engine = new AudioEngine(
 );
 const visualizer = new AudioVisualizer(canvas);
 
+visualizer.setBlurAmount(Number(blurSlider.value));
 visualizer.setShakeIntensity(Number(shakeSlider.value) / 100);
 
 let animationFrameId = null;
+let isScrubbing = false;
 
 visualizer.drawIdle();
 
 function setStatus(message, isError = false) {
   statusText.textContent = message;
   statusText.classList.toggle('error', isError);
+}
+
+function formatTrackTitle(filename) {
+  return filename.replace(/\.[^/.]+$/, '');
+}
+
+function setTrackTitle(title) {
+  trackTitleInput.value = title;
+  visualizer.setTrackTitle(title.trim());
 }
 
 function updateSpecsDisplay() {
@@ -54,11 +74,15 @@ function updateSpecsDisplay() {
 
 function renderSingleFrame() {
   const mode = modeSelect.value;
+  const playback = {
+    currentTime: audioPlayer.currentTime,
+    duration: audioPlayer.duration,
+  };
 
   if (mode === 'ncs') {
     const frequencies = engine.getFrequencyData();
     const specs = engine.getAudioSpecs();
-    visualizer.drawNCS(frequencies, specs, themeSelect.value);
+    visualizer.drawNCS(frequencies, specs, themeSelect.value, playback);
   } else if (mode === 'fft') {
     const frequencies = engine.getFrequencyData();
     const specs = engine.getAudioSpecs();
@@ -97,6 +121,31 @@ function stopRenderLoop() {
   }
 }
 
+function canSeekOnCanvas() {
+  return (
+    STYLED_MODES.has(modeSelect.value) &&
+    Boolean(audioPlayer.src) &&
+    Number.isFinite(audioPlayer.duration) &&
+    audioPlayer.duration > 0
+  );
+}
+
+function getCanvasPointerCoords(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: event.clientX - rect.left,
+    y: event.clientY - rect.top,
+  };
+}
+
+function seekToRatio(ratio) {
+  if (!canSeekOnCanvas()) return;
+  audioPlayer.currentTime = ratio * audioPlayer.duration;
+  if (audioPlayer.paused) {
+    renderSingleFrame();
+  }
+}
+
 async function toggleFullscreen() {
   try {
     if (!document.fullscreenElement) {
@@ -124,11 +173,85 @@ async function togglePlayPause() {
   }
 }
 
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0 || !canSeekOnCanvas()) return;
+
+  const { x, y } = getCanvasPointerCoords(event);
+  const ratio = visualizer.getProgressRatioAtPoint(x, y);
+  if (ratio === null) return;
+
+  isScrubbing = true;
+  canvas.setPointerCapture(event.pointerId);
+  canvas.style.cursor = 'grabbing';
+  visualizer.setHoverProgress(ratio);
+  seekToRatio(ratio);
+});
+
+canvas.addEventListener('pointermove', (event) => {
+  if (!canSeekOnCanvas()) {
+    if (visualizer.hoverProgress !== null) {
+      visualizer.setHoverProgress(null);
+      redrawIfIdle();
+    }
+    canvas.style.cursor = '';
+    return;
+  }
+
+  const { x, y } = getCanvasPointerCoords(event);
+
+  if (isScrubbing) {
+    const ratio = visualizer.getProgressRatioAtPoint(x, y, true);
+    if (ratio !== null) {
+      visualizer.setHoverProgress(ratio);
+      seekToRatio(ratio);
+    }
+    return;
+  }
+
+  const ratio = visualizer.getProgressRatioAtPoint(x, y);
+  const prevHover = visualizer.hoverProgress;
+  visualizer.setHoverProgress(ratio);
+  canvas.style.cursor = ratio !== null ? 'pointer' : '';
+
+  if (audioPlayer.paused && prevHover !== ratio) {
+    renderSingleFrame();
+  }
+});
+
+function endScrubbing(event) {
+  if (!isScrubbing) return;
+
+  isScrubbing = false;
+  if (canvas.hasPointerCapture(event.pointerId)) {
+    canvas.releasePointerCapture(event.pointerId);
+  }
+
+  const { x, y } = getCanvasPointerCoords(event);
+  const ratio = canSeekOnCanvas() ? visualizer.getProgressRatioAtPoint(x, y) : null;
+  visualizer.setHoverProgress(ratio);
+  canvas.style.cursor = ratio !== null ? 'pointer' : '';
+  redrawIfIdle();
+}
+
+canvas.addEventListener('pointerup', endScrubbing);
+canvas.addEventListener('pointercancel', endScrubbing);
+
+canvas.addEventListener('pointerleave', () => {
+  if (isScrubbing) return;
+
+  if (visualizer.hoverProgress !== null) {
+    visualizer.setHoverProgress(null);
+    redrawIfIdle();
+  }
+  canvas.style.cursor = '';
+});
+
 fileInput.addEventListener('change', async (event) => {
   const file = event.target.files[0];
   if (!file) return;
 
   try {
+    setTrackTitle(formatTrackTitle(file.name));
     await engine.loadLocalFile(file);
     setStatus(`Lecture du fichier local : ${file.name}`);
     updateSpecsDisplay();
@@ -140,6 +263,7 @@ fileInput.addEventListener('change', async (event) => {
 
 demoTrackBtn.addEventListener('click', async () => {
   try {
+    setTrackTitle('Piste de démonstration');
     await engine.loadTrackUrl('./assets/demo.mp3');
     setStatus('Lecture de la piste de démonstration (assets/demo.mp3)');
     updateSpecsDisplay();
@@ -149,7 +273,56 @@ demoTrackBtn.addEventListener('click', async () => {
   }
 });
 
+bgImageInput.addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  try {
+    await visualizer.setBackgroundImage(file);
+    clearBgBtn.hidden = false;
+    redrawIfIdle();
+  } catch (err) {
+    console.error(err);
+    setStatus('Impossible de charger cette image de fond.', true);
+  }
+});
+
+clearBgBtn.addEventListener('click', () => {
+  visualizer.clearBackgroundImage();
+  bgImageInput.value = '';
+  clearBgBtn.hidden = true;
+  redrawIfIdle();
+});
+
+logoImageInput.addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  try {
+    await visualizer.setLogoImage(file);
+    clearLogoBtn.hidden = false;
+    redrawIfIdle();
+  } catch (err) {
+    console.error(err);
+    setStatus('Impossible de charger ce logo.', true);
+  }
+});
+
+clearLogoBtn.addEventListener('click', () => {
+  visualizer.clearLogoImage();
+  logoImageInput.value = '';
+  clearLogoBtn.hidden = true;
+  redrawIfIdle();
+});
+
+trackTitleInput.addEventListener('input', (event) => {
+  visualizer.setTrackTitle(event.target.value.trim());
+  redrawIfIdle();
+});
+
 modeSelect.addEventListener('change', () => {
+  visualizer.setHoverProgress(null);
+  canvas.style.cursor = '';
   redrawIfIdle();
 });
 
@@ -205,6 +378,13 @@ smoothingSlider.addEventListener('input', (event) => {
   engine.setSmoothing(value);
 });
 
+blurSlider.addEventListener('input', (event) => {
+  const value = Number(event.target.value);
+  blurValue.textContent = `${value} px`;
+  visualizer.setBlurAmount(value);
+  redrawIfIdle();
+});
+
 shakeSlider.addEventListener('input', (event) => {
   const value = Number(event.target.value);
   shakeValue.textContent = `${value} %`;
@@ -217,9 +397,17 @@ audioPlayer.addEventListener('play', async () => {
   startRenderLoop();
 });
 
+audioPlayer.addEventListener('seeked', () => {
+  if (audioPlayer.paused) {
+    redrawIfIdle();
+  }
+});
+
 audioPlayer.addEventListener('pause', stopRenderLoop);
 audioPlayer.addEventListener('ended', () => {
   stopRenderLoop();
+  visualizer.setHoverProgress(null);
+  canvas.style.cursor = '';
   visualizer.drawIdle('Lecture terminée');
 });
 
