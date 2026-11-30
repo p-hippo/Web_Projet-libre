@@ -20,6 +20,20 @@
       </label>
 
       <button type="button" id="demoTrackBtn">Lancer la piste de démo</button>
+
+      <label class="file-label secondary" for="bgImageInput">
+        Image de fond
+        <input type="file" id="bgImageInput" accept="image/*">
+      </label>
+
+      <button type="button" id="clearBgBtn" class="danger-btn" hidden>Retirer le fond</button>
+
+      <label class="file-label accent" for="logoImageInput">
+        Logo / Pochette
+        <input type="file" id="logoImageInput" accept="image/*">
+      </label>
+
+      <button type="button" id="clearLogoBtn" class="danger-btn" hidden>Retirer le logo</button>
     </section>
 
     <section class="visualizer-section">
@@ -32,8 +46,8 @@
         <label class="control-group">
           <span>Style / Mode</span>
           <select id="modeSelect">
-            <option value="ncs">NoCopyrightSounds (Radial)</option>
-            <option value="fft" selected>Spectre FFT (Barres)</option>
+            <option value="ncs" selected>NoCopyrightSounds (Radial)</option>
+            <option value="fft">Spectre FFT (Barres)</option>
             <option value="waveform">Oscilloscope (Temporel)</option>
           </select>
         </label>
@@ -69,8 +83,18 @@
         </label>
 
         <label class="control-group">
+          <span>Flou du fond : <strong id="blurValue">14 px</strong></span>
+          <input type="range" id="blurSlider" min="0" max="30" step="1" value="14">
+        </label>
+
+        <label class="control-group">
           <span>Camera shake : <strong id="shakeValue">100 %</strong></span>
           <input type="range" id="shakeSlider" min="0" max="200" step="10" value="100">
+        </label>
+
+        <label class="control-group control-group-wide">
+          <span>Titre affiché sur le Canvas</span>
+          <input type="text" id="trackTitleInput" placeholder="Ex : Artiste - Titre du morceau" maxlength="100">
         </label>
       </div>
     </section>

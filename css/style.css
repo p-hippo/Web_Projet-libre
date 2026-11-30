@@ -75,6 +75,22 @@ h1 {
   background-color: #2563eb;
 }
 
+.file-label.secondary {
+  background-color: #0f766e;
+}
+
+.file-label.secondary:hover {
+  background-color: #0d9488;
+}
+
+.file-label.accent {
+  background-color: #7c3aed;
+}
+
+.file-label.accent:hover {
+  background-color: #6d28d9;
+}
+
 .file-label input[type="file"] {
   display: none;
 }
@@ -86,6 +102,17 @@ h1 {
 
 .controls button:hover {
   background-color: #475569;
+}
+
+.controls button.danger-btn {
+  flex: 0 1 auto;
+  min-width: auto;
+  background-color: #7f1d1d;
+  color: #fecaca;
+}
+
+.controls button.danger-btn:hover {
+  background-color: #991b1b;
 }
 
 .visualizer-section {
@@ -156,7 +183,12 @@ h1 {
   color: #cbd5e1;
 }
 
-.control-group select {
+.control-group-wide {
+  grid-column: 1 / -1;
+}
+
+.control-group select,
+.control-group input[type="text"] {
   background-color: #1e293b;
   color: #f8fafc;
   border: 1px solid #334155;
@@ -165,6 +197,11 @@ h1 {
   font-size: 0.9rem;
 }
 
+.control-group input[type="text"]::placeholder {
+  color: #64748b;
+}
+
+.control-group input[type="text"]:focus,
 .control-group select:focus {
   outline: none;
   border-color: #38bdf8;
