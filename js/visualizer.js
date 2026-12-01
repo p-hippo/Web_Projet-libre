@@ -5,6 +5,14 @@ export class AudioVisualizer {
     this.width = 0;
     this.height = 0;
     this.particles = [];
+    this.backgroundImage = null;
+    this.backgroundObjectUrl = null;
+    this.blurredBgCanvas = null;
+    this.logoImage = null;
+    this.logoObjectUrl = null;
+    this.trackTitle = '';
+    this.hoverProgress = null;
+    this.blurAmount = 14;
     this.shakeIntensity = 1;
     this.shakePad = 64;
 
@@ -26,10 +34,141 @@ export class AudioVisualizer {
     this.canvas.height = Math.round(rect.height * dpr);
 
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.updateBlurredBackground();
   }
+
+
+  setTrackTitle(title) {
+    this.trackTitle = title || '';
+  }
+
+
+  setHoverProgress(ratio) {
+    this.hoverProgress = ratio;
+  }
+
+
+  setBlurAmount(px) {
+    this.blurAmount = Number(px);
+    this.updateBlurredBackground();
+  }
+
 
   setShakeIntensity(factor) {
     this.shakeIntensity = Number(factor);
+  }
+
+
+  setBackgroundImage(file) {
+    return new Promise((resolve, reject) => {
+      if (this.backgroundObjectUrl) {
+        URL.revokeObjectURL(this.backgroundObjectUrl);
+      }
+
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+
+      img.onload = () => {
+        this.backgroundObjectUrl = url;
+        this.backgroundImage = img;
+        this.updateBlurredBackground();
+        resolve();
+      };
+
+      img.onerror = (err) => {
+        URL.revokeObjectURL(url);
+        reject(err);
+      };
+
+      img.src = url;
+    });
+  }
+
+
+  clearBackgroundImage() {
+    if (this.backgroundObjectUrl) {
+      URL.revokeObjectURL(this.backgroundObjectUrl);
+      this.backgroundObjectUrl = null;
+    }
+    this.backgroundImage = null;
+    this.blurredBgCanvas = null;
+  }
+
+
+  setLogoImage(file) {
+    return new Promise((resolve, reject) => {
+      if (this.logoObjectUrl) {
+        URL.revokeObjectURL(this.logoObjectUrl);
+      }
+
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+
+      img.onload = () => {
+        this.logoObjectUrl = url;
+        this.logoImage = img;
+        resolve();
+      };
+
+      img.onerror = (err) => {
+        URL.revokeObjectURL(url);
+        reject(err);
+      };
+
+      img.src = url;
+    });
+  }
+
+
+  clearLogoImage() {
+    if (this.logoObjectUrl) {
+      URL.revokeObjectURL(this.logoObjectUrl);
+      this.logoObjectUrl = null;
+    }
+    this.logoImage = null;
+  }
+
+
+  updateBlurredBackground() {
+    if (!this.backgroundImage || this.width === 0 || this.height === 0) {
+      this.blurredBgCanvas = null;
+      return;
+    }
+
+    const pad = this.shakePad;
+    const targetW = Math.ceil(this.width + pad * 2);
+    const targetH = Math.ceil(this.height + pad * 2);
+
+    const offscreen = this.blurredBgCanvas || document.createElement('canvas');
+    offscreen.width = targetW;
+    offscreen.height = targetH;
+    const offCtx = offscreen.getContext('2d');
+
+    const imgRatio = this.backgroundImage.width / this.backgroundImage.height;
+    const canvasRatio = targetW / targetH;
+    const blurBleed = Math.max(16, this.blurAmount * 2);
+
+    let drawW;
+    let drawH;
+    if (imgRatio > canvasRatio) {
+      drawH = targetH + blurBleed * 2;
+      drawW = drawH * imgRatio;
+    } else {
+      drawW = targetW + blurBleed * 2;
+      drawH = drawW / imgRatio;
+    }
+
+    const offsetX = (targetW - drawW) / 2;
+    const offsetY = (targetH - drawH) / 2;
+
+    offCtx.clearRect(0, 0, targetW, targetH);
+    offCtx.filter = this.blurAmount > 0
+      ? `blur(${this.blurAmount}px) brightness(0.45)`
+      : 'brightness(0.45)';
+    offCtx.drawImage(this.backgroundImage, offsetX, offsetY, drawW, drawH);
+    offCtx.filter = 'none';
+
+    this.blurredBgCanvas = offscreen;
   }
 
 
@@ -75,12 +214,23 @@ export class AudioVisualizer {
 
   drawIdle(message = 'Chargez un fichier ou lancez la démo pour afficher la FFT') {
     this.clear();
-    this.ctx.fillStyle = '#64748b';
+    if (this.blurredBgCanvas) {
+      const pad = this.shakePad;
+      this.ctx.drawImage(
+        this.blurredBgCanvas,
+        -pad,
+        -pad,
+        this.width + pad * 2,
+        this.height + pad * 2
+      );
+    }
+    this.ctx.fillStyle = this.blurredBgCanvas ? '#e2e8f0' : '#64748b';
     this.ctx.font = '14px system-ui, sans-serif';
     this.ctx.textAlign = 'center';
     this.ctx.textBaseline = 'middle';
     this.ctx.fillText(message, this.width / 2, this.height / 2);
   }
+
 
   getBassEnergy(frequencyData) {
     const bassBins = Math.min(12, frequencyData.length);
@@ -131,6 +281,34 @@ export class AudioVisualizer {
     const ctx = this.ctx;
     const pad = this.shakePad;
 
+    if (this.blurredBgCanvas) {
+      ctx.drawImage(
+        this.blurredBgCanvas,
+        -pad,
+        -pad,
+        this.width + pad * 2,
+        this.height + pad * 2
+      );
+      const overlayGrad = ctx.createRadialGradient(
+        cx,
+        cy,
+        20,
+        cx,
+        cy,
+        Math.max(this.width, this.height) * 0.65
+      );
+      overlayGrad.addColorStop(
+        0,
+        tintStrength > 0
+          ? this.hexToRgba(color, bass * tintStrength)
+          : `rgba(255, 255, 255, ${bass * 0.12})`
+      );
+      overlayGrad.addColorStop(1, 'rgba(2, 6, 23, 0.58)');
+      ctx.fillStyle = overlayGrad;
+      ctx.fillRect(-pad, -pad, this.width + pad * 2, this.height + pad * 2);
+      return;
+    }
+
     const bgGrad = ctx.createRadialGradient(
       cx,
       cy,
@@ -150,6 +328,7 @@ export class AudioVisualizer {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(-pad, -pad, this.width + pad * 2, this.height + pad * 2);
   }
+
 
   applyCameraTransform(cx, cy, bass, threshold, baseMaxShake, zoomFactor = 0, rotFactor = 0.001) {
     const ctx = this.ctx;
@@ -245,13 +424,184 @@ export class AudioVisualizer {
   }
 
 
-  drawNCS(frequencyData, specs, color = '#00f2ff') {
+  drawLogoInCircle(cx, cy, radius) {
+    const ctx = this.ctx;
+    const img = this.logoImage;
+    const diameter = radius * 2;
+    const imgRatio = img.width / img.height;
+
+    let drawW;
+    let drawH;
+    if (imgRatio > 1) {
+      drawH = diameter;
+      drawW = diameter * imgRatio;
+    } else {
+      drawW = diameter;
+      drawH = diameter / imgRatio;
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(img, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+    ctx.restore();
+  }
+
+
+  getProgressBarBounds() {
+    const marginX = Math.max(20, this.width * 0.05);
+    const barWidth = this.width - marginX * 2;
+    const barHeight = Math.max(3, Math.min(5, this.height * 0.0075));
+    const barY = this.height - Math.max(18, this.height * 0.042);
+    const hitPaddingY = 14;
+
+    return {
+      x: marginX,
+      y: barY,
+      width: barWidth,
+      height: barHeight,
+      hitTop: barY - hitPaddingY,
+      hitBottom: barY + barHeight + hitPaddingY,
+    };
+  }
+
+
+  getProgressRatioAtPoint(x, y, ignoreVerticalBounds = false) {
+    if (this.width === 0 || this.height === 0) return null;
+
+    const bounds = this.getProgressBarBounds();
+    if (bounds.width <= 0) return null;
+
+    if (!ignoreVerticalBounds) {
+      const withinY = y >= bounds.hitTop && y <= bounds.hitBottom;
+      const withinX = x >= bounds.x - 8 && x <= bounds.x + bounds.width + 8;
+      if (!withinY || !withinX) return null;
+    }
+
+    const ratio = (x - bounds.x) / bounds.width;
+    return Math.min(1, Math.max(0, ratio));
+  }
+
+
+  formatTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60).toString().padStart(2, '0');
+    return `${mins}:${secs}`;
+  }
+
+
+  truncateText(text, maxWidth) {
+    if (!text || maxWidth <= 0) return '';
+    if (this.ctx.measureText(text).width <= maxWidth) return text;
+
+    let end = text.length;
+    while (end > 1 && this.ctx.measureText(`${text.slice(0, end)}…`).width > maxWidth) {
+      end--;
+    }
+    return `${text.slice(0, end)}…`;
+  }
+
+
+  drawNcsOverlay(color, playback, showTitle = true) {
+    const ctx = this.ctx;
+    const currentTime = playback ? playback.currentTime : 0;
+    const duration = playback ? playback.duration : 0;
+    const progress = duration > 0 && Number.isFinite(duration)
+      ? Math.min(1, Math.max(0, currentTime / duration))
+      : 0;
+
+    const bounds = this.getProgressBarBounds();
+    const isHovering = this.hoverProgress !== null;
+    const barHeight = isHovering ? bounds.height * 1.45 : bounds.height;
+    const barY = bounds.y - (barHeight - bounds.height) / 2;
+    const scrimHeight = Math.max(76, this.height * 0.18);
+
+    ctx.save();
+
+    const scrim = ctx.createLinearGradient(0, this.height - scrimHeight, 0, this.height);
+    scrim.addColorStop(0, 'rgba(2, 6, 23, 0)');
+    scrim.addColorStop(1, 'rgba(2, 6, 23, 0.72)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, this.height - scrimHeight, this.width, scrimHeight);
+
+    const titleSize = Math.round(Math.max(12, Math.min(20, this.height * 0.03)));
+    const timeSize = Math.round(Math.max(11, Math.min(15, this.height * 0.022)));
+    const textY = bounds.y - Math.max(10, bounds.height * 2.4);
+
+    const displayTime = isHovering && duration > 0 && Number.isFinite(duration)
+      ? this.hoverProgress * duration
+      : currentTime;
+    const timeLabel = `${this.formatTime(displayTime)} / ${this.formatTime(duration)}`;
+    ctx.font = `500 ${timeSize}px system-ui, sans-serif`;
+    const timeWidth = ctx.measureText(timeLabel).width;
+
+    ctx.fillStyle = isHovering ? '#f8fafc' : 'rgba(203, 213, 225, 0.78)';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(timeLabel, this.width - bounds.x, textY);
+
+    if (showTitle && this.trackTitle) {
+      ctx.font = `600 ${titleSize}px system-ui, sans-serif`;
+      const maxTitleWidth = bounds.width - timeWidth - 16;
+      const displayTitle = this.truncateText(this.trackTitle, maxTitleWidth);
+
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.shadowColor = 'rgba(2, 6, 23, 0.85)';
+      ctx.shadowBlur = 6;
+      ctx.fillText(displayTitle, bounds.x, textY);
+      ctx.shadowBlur = 0;
+    }
+
+    const radius = barHeight / 2;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.beginPath();
+    ctx.roundRect(bounds.x, barY, bounds.width, barHeight, radius);
+    ctx.fill();
+
+    if (isHovering && this.hoverProgress > 0) {
+      const hoverWidth = Math.max(barHeight, bounds.width * this.hoverProgress);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.beginPath();
+      ctx.roundRect(bounds.x, barY, hoverWidth, barHeight, radius);
+      ctx.fill();
+    }
+
+    if (progress > 0 || isHovering) {
+      const fillWidth = Math.max(barHeight, bounds.width * progress);
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+      if (progress > 0) {
+        ctx.beginPath();
+        ctx.roundRect(bounds.x, barY, fillWidth, barHeight, radius);
+        ctx.fill();
+      }
+
+      const knobX = bounds.x + bounds.width * progress;
+      const knobRadius = isHovering ? barHeight * 1.15 : barHeight * 0.95;
+      ctx.beginPath();
+      ctx.arc(knobX, barY + radius, knobRadius, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+
+  drawNCS(frequencyData, specs, color = '#00f2ff', playback = null) {
     this.clear();
     if (!frequencyData || !specs) return;
 
     const ctx = this.ctx;
     const cx = this.width / 2;
-    const cy = this.height * 0.5;
+    const cy = this.height * 0.465;
     const bass = this.getBassEnergy(frequencyData);
 
     ctx.save();
@@ -310,6 +660,10 @@ export class AudioVisualizer {
     ctx.fill();
     ctx.restore();
 
+    if (this.logoImage) {
+      this.drawLogoInCircle(cx, cy, radius);
+    }
+
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -320,22 +674,27 @@ export class AudioVisualizer {
     ctx.stroke();
     ctx.restore();
 
-    const peakFreq = this.getPeakFrequency(frequencyData, specs);
+    if (!this.logoImage) {
+      const peakFreq = this.getPeakFrequency(frequencyData, specs);
 
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 ${Math.round(baseRadius * 0.34)}px system-ui, sans-serif`;
-    ctx.fillText('FFT', cx, cy - 8);
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${Math.round(baseRadius * 0.34)}px system-ui, sans-serif`;
+      ctx.fillText('FFT', cx, cy - 8);
 
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '12px system-ui, sans-serif';
-    ctx.fillText(`${peakFreq} Hz`, cx, cy + 16);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText(`${peakFreq} Hz`, cx, cy + 16);
+      ctx.restore();
+    }
+
     ctx.restore();
 
-    ctx.restore();
+    this.drawNcsOverlay(color, playback);
   }
+
 
   drawSpectrum(frequencyData, specs) {
     this.clear();
