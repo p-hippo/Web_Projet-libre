@@ -1,7 +1,7 @@
 import { AudioEngine } from './audioEngine.js';
 import { AudioVisualizer } from './visualizer.js';
 
-const STYLED_MODES = new Set(['ncs']);
+const STYLED_MODES = new Set(['ncs', 'trapnation', 'dsg']);
 
 const fileInput = document.getElementById('audioFileInput');
 const demoTrackBtn = document.getElementById('demoTrackBtn');
@@ -83,6 +83,14 @@ function renderSingleFrame() {
     const frequencies = engine.getFrequencyData();
     const specs = engine.getAudioSpecs();
     visualizer.drawNCS(frequencies, specs, themeSelect.value, playback);
+  } else if (mode === 'trapnation') {
+    const frequencies = engine.getFrequencyData();
+    const specs = engine.getAudioSpecs();
+    visualizer.drawTrapNation(frequencies, specs, themeSelect.value, playback);
+  } else if (mode === 'dsg') {
+    const frequencies = engine.getFrequencyData();
+    const specs = engine.getAudioSpecs();
+    visualizer.drawDSG(frequencies, specs, themeSelect.value, playback);
   } else if (mode === 'fft') {
     const frequencies = engine.getFrequencyData();
     const specs = engine.getAudioSpecs();
