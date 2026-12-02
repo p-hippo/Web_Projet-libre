@@ -1,7 +1,7 @@
 import { AudioEngine } from './audioEngine.js';
 import { AudioVisualizer } from './visualizer.js';
 
-const STYLED_MODES = new Set(['ncs', 'trapnation', 'dsg']);
+const STYLED_MODES = new Set(['ncs', 'trapnation', 'dsg', 'syrex', 'monstercat']);
 
 const fileInput = document.getElementById('audioFileInput');
 const demoTrackBtn = document.getElementById('demoTrackBtn');
@@ -91,6 +91,14 @@ function renderSingleFrame() {
     const frequencies = engine.getFrequencyData();
     const specs = engine.getAudioSpecs();
     visualizer.drawDSG(frequencies, specs, themeSelect.value, playback);
+  } else if (mode === 'syrex') {
+    const frequencies = engine.getFrequencyData();
+    const specs = engine.getAudioSpecs();
+    visualizer.drawSyrex(frequencies, specs, themeSelect.value, playback);
+  } else if (mode === 'monstercat') {
+    const frequencies = engine.getFrequencyData();
+    const specs = engine.getAudioSpecs();
+    visualizer.drawMonstercat(frequencies, specs, themeSelect.value, playback);
   } else if (mode === 'fft') {
     const frequencies = engine.getFrequencyData();
     const specs = engine.getAudioSpecs();

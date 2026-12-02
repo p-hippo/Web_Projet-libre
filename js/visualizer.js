@@ -5,7 +5,9 @@ export class AudioVisualizer {
     this.width = 0;
     this.height = 0;
     this.particles = [];
+    this.bokehParticles = [];
     this.trapLayerBuffers = [];
+    this.monstercatBuffer = null;
     this.ringRotation = 0;
     this.backgroundImage = null;
     this.backgroundObjectUrl = null;
@@ -20,6 +22,7 @@ export class AudioVisualizer {
 
     this.resize();
     this.initParticles(75);
+    this.initBokehParticles(55);
     window.addEventListener('resize', () => this.resize());
   }
 
@@ -39,27 +42,22 @@ export class AudioVisualizer {
     this.updateBlurredBackground();
   }
 
-
   setTrackTitle(title) {
     this.trackTitle = title || '';
   }
 
-
   setHoverProgress(ratio) {
     this.hoverProgress = ratio;
   }
-
 
   setBlurAmount(px) {
     this.blurAmount = Number(px);
     this.updateBlurredBackground();
   }
 
-
   setShakeIntensity(factor) {
     this.shakeIntensity = Number(factor);
   }
-
 
   setBackgroundImage(file) {
     return new Promise((resolve, reject) => {
@@ -86,7 +84,6 @@ export class AudioVisualizer {
     });
   }
 
-
   clearBackgroundImage() {
     if (this.backgroundObjectUrl) {
       URL.revokeObjectURL(this.backgroundObjectUrl);
@@ -95,7 +92,6 @@ export class AudioVisualizer {
     this.backgroundImage = null;
     this.blurredBgCanvas = null;
   }
-
 
   setLogoImage(file) {
     return new Promise((resolve, reject) => {
@@ -121,7 +117,6 @@ export class AudioVisualizer {
     });
   }
 
-
   clearLogoImage() {
     if (this.logoObjectUrl) {
       URL.revokeObjectURL(this.logoObjectUrl);
@@ -129,7 +124,6 @@ export class AudioVisualizer {
     }
     this.logoImage = null;
   }
-
 
   updateBlurredBackground() {
     if (!this.backgroundImage || this.width === 0 || this.height === 0) {
@@ -173,14 +167,12 @@ export class AudioVisualizer {
     this.blurredBgCanvas = offscreen;
   }
 
-
   initParticles(count) {
     this.particles = [];
     for (let i = 0; i < count; i++) {
       this.particles.push(this.createParticle(true));
     }
   }
-
 
   createParticle(randomDistance = false) {
     const maxDist = Math.hypot(this.width, this.height) * 0.55;
@@ -194,6 +186,26 @@ export class AudioVisualizer {
     };
   }
 
+  initBokehParticles(count) {
+    this.bokehParticles = [];
+    for (let i = 0; i < count; i++) {
+      this.bokehParticles.push(this.createBokehParticle(true));
+    }
+  }
+
+  createBokehParticle(randomY = false) {
+    return {
+      x: Math.random(),
+      y: randomY ? Math.random() : 1.05 + Math.random() * 0.15,
+      speedY: 0.0007 + Math.random() * 0.0018,
+      driftPhase: Math.random() * Math.PI * 2,
+      driftSpeed: 0.01 + Math.random() * 0.02,
+      driftAmp: 0.0004 + Math.random() * 0.001,
+      radius: 1.8 + Math.random() * 4.5,
+      alpha: 0.15 + Math.random() * 0.55,
+      tinted: Math.random() > 0.45,
+    };
+  }
 
   hexToRgba(hex, alpha) {
     const clean = hex.replace('#', '');
@@ -206,7 +218,6 @@ export class AudioVisualizer {
     const b = num & 255;
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
-
 
   hexToHsl(hex) {
     const clean = hex.replace('#', '');
@@ -240,12 +251,10 @@ export class AudioVisualizer {
     return { h, s: s * 100, l: l * 100 };
   }
 
-
   clear() {
     this.ctx.fillStyle = '#020617';
     this.ctx.fillRect(0, 0, this.width, this.height);
   }
-
 
   drawIdle(message = 'Chargez un fichier ou lancez la démo pour afficher la FFT') {
     this.clear();
@@ -266,7 +275,6 @@ export class AudioVisualizer {
     this.ctx.fillText(message, this.width / 2, this.height / 2);
   }
 
-
   getBassEnergy(frequencyData) {
     const bassBins = Math.min(12, frequencyData.length);
     let sum = 0;
@@ -275,7 +283,6 @@ export class AudioVisualizer {
     }
     return sum / (bassBins * 255);
   }
-
 
   getPeakFrequency(frequencyData, specs) {
     let peakValue = 0;
@@ -288,7 +295,6 @@ export class AudioVisualizer {
     }
     return peakValue > 10 ? Math.round(peakIndex * specs.frequencyResolution) : 0;
   }
-
 
   sampleSymmetricSpectrum(frequencyData, halfPoints, exponent = 1.45, rangeRatio = 0.45) {
     const maxBin = Math.max(halfPoints, Math.floor(frequencyData.length * rangeRatio));
@@ -310,7 +316,6 @@ export class AudioVisualizer {
 
     return smoothed;
   }
-
 
   drawBackdrop(cx, cy, bass, color, tintStrength = 0) {
     const ctx = this.ctx;
@@ -364,7 +369,6 @@ export class AudioVisualizer {
     ctx.fillRect(-pad, -pad, this.width + pad * 2, this.height + pad * 2);
   }
 
-
   applyCameraTransform(cx, cy, bass, threshold, baseMaxShake, zoomFactor = 0, rotFactor = 0.001) {
     const ctx = this.ctx;
     const maxShake = baseMaxShake * this.shakeIntensity;
@@ -383,7 +387,6 @@ export class AudioVisualizer {
     }
     ctx.translate(-cx, -cy);
   }
-
 
   updateAndDrawParticles(cx, cy, bass, color, streakMode = false) {
     const ctx = this.ctx;
@@ -430,6 +433,40 @@ export class AudioVisualizer {
     ctx.restore();
   }
 
+  updateAndDrawBokeh(bass, color) {
+    const ctx = this.ctx;
+    const speedBoost = 1 + Math.pow(bass, 1.8) * 3.8;
+
+    ctx.save();
+    for (let i = 0; i < this.bokehParticles.length; i++) {
+      const p = this.bokehParticles[i];
+      p.driftPhase += p.driftSpeed;
+      p.y -= p.speedY * speedBoost;
+      p.x += Math.sin(p.driftPhase) * p.driftAmp;
+
+      if (p.y < -0.08 || p.x < -0.05 || p.x > 1.05) {
+        this.bokehParticles[i] = this.createBokehParticle(false);
+        continue;
+      }
+
+      const px = p.x * this.width;
+      const py = p.y * this.height;
+      const r = p.radius * (1 + bass * 0.35);
+      const edgeFade = Math.min(1, p.y * 3, (1 - p.y) * 4);
+      const alpha = Math.max(0, p.alpha * edgeFade);
+
+      const grad = ctx.createRadialGradient(px, py, 0, px, py, r * 2.2);
+      const fill = p.tinted ? this.hexToRgba(color, alpha) : `rgba(255, 255, 255, ${alpha})`;
+      grad.addColorStop(0, fill);
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, r * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   buildNcsPoints(cx, cy, radius, maxSpike, halfSpectrum) {
     const halfCount = halfSpectrum.length;
@@ -453,7 +490,6 @@ export class AudioVisualizer {
     return points;
   }
 
-
   traceSmoothClosedPath(points) {
     const ctx = this.ctx;
     const len = points.length;
@@ -475,7 +511,6 @@ export class AudioVisualizer {
 
     ctx.closePath();
   }
-
 
   drawLogoInCircle(cx, cy, radius) {
     const ctx = this.ctx;
@@ -501,6 +536,31 @@ export class AudioVisualizer {
     ctx.restore();
   }
 
+  drawLogoInSquare(x, y, size) {
+    const ctx = this.ctx;
+    const img = this.logoImage;
+    const imgRatio = img.width / img.height;
+
+    let drawW;
+    let drawH;
+    if (imgRatio > 1) {
+      drawH = size;
+      drawW = size * imgRatio;
+    } else {
+      drawW = size;
+      drawH = size / imgRatio;
+    }
+
+    const offsetX = x + (size - drawW) / 2;
+    const offsetY = y + (size - drawH) / 2;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, size, size);
+    ctx.clip();
+    ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+    ctx.restore();
+  }
 
   getProgressBarBounds() {
     const marginX = Math.max(20, this.width * 0.05);
@@ -519,7 +579,6 @@ export class AudioVisualizer {
     };
   }
 
-
   getProgressRatioAtPoint(x, y, ignoreVerticalBounds = false) {
     if (this.width === 0 || this.height === 0) return null;
 
@@ -536,14 +595,12 @@ export class AudioVisualizer {
     return Math.min(1, Math.max(0, ratio));
   }
 
-
   formatTime(seconds) {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60).toString().padStart(2, '0');
     return `${mins}:${secs}`;
   }
-
 
   truncateText(text, maxWidth) {
     if (!text || maxWidth <= 0) return '';
@@ -555,7 +612,6 @@ export class AudioVisualizer {
     }
     return `${text.slice(0, end)}…`;
   }
-
 
   drawNcsOverlay(color, playback, showTitle = true) {
     const ctx = this.ctx;
@@ -646,7 +702,6 @@ export class AudioVisualizer {
 
     ctx.restore();
   }
-
 
   drawNCS(frequencyData, specs, color = '#00f2ff', playback = null) {
     this.clear();
@@ -747,7 +802,6 @@ export class AudioVisualizer {
 
     this.drawNcsOverlay(color, playback);
   }
-
 
   drawTrapNation(frequencyData, specs, color = '#ff6b00', playback = null) {
     this.clear();
@@ -871,7 +925,6 @@ export class AudioVisualizer {
 
     this.drawNcsOverlay(isNeutral ? '#00d9ff' : color, playback);
   }
-
 
   drawDSG(frequencyData, specs, color = '#ef4444', playback = null) {
     this.clear();
@@ -1028,6 +1081,286 @@ export class AudioVisualizer {
     this.drawNcsOverlay(color, playback);
   }
 
+  drawSyrex(frequencyData, specs, color = '#f472b6', playback = null) {
+    this.clear();
+    if (!frequencyData || !specs) return;
+
+    const ctx = this.ctx;
+    const cx = this.width / 2;
+    const cy = this.height / 2;
+    const bass = this.getBassEnergy(frequencyData);
+
+    ctx.save();
+    this.applyCameraTransform(
+      cx,
+      cy,
+      bass,
+      0.52,
+      6,
+      Math.pow(bass, 1.5) * 0.04,
+      0.0004
+    );
+    this.drawBackdrop(cx, cy, bass, color, 0.16);
+    this.updateAndDrawBokeh(bass, color);
+
+    const minDim = Math.min(this.width, this.height);
+
+    if (this.logoImage) {
+      const logoRadius = minDim * 0.145 + Math.pow(bass, 1.6) * 10;
+      const logoY = this.height * 0.34;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, logoY, logoRadius, 0, Math.PI * 2);
+      ctx.fillStyle = '#020617';
+      ctx.fill();
+      ctx.restore();
+
+      this.drawLogoInCircle(cx, logoY, logoRadius);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, logoY, logoRadius, 0, Math.PI * 2);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 18 + bass * 16;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const halfBars = 36;
+    const totalBars = halfBars * 2;
+    const halfSpectrum = this.sampleSymmetricSpectrum(frequencyData, halfBars, 1.5, 0.42);
+
+    const marginX = Math.max(24, this.width * 0.08);
+    const totalWidth = this.width - marginX * 2;
+    const slotWidth = totalWidth / totalBars;
+    const barWidth = Math.max(2, Math.min(6, slotWidth * 0.52));
+    const baseY = this.height * 0.72;
+    const maxBarHeight = this.height * 0.29;
+    const reflectionRatio = 0.28;
+
+    ctx.save();
+    const lineGrad = ctx.createLinearGradient(marginX, baseY, marginX + totalWidth, baseY);
+    lineGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    lineGrad.addColorStop(0.15, 'rgba(255, 255, 255, 0.55)');
+    lineGrad.addColorStop(0.5, '#ffffff');
+    lineGrad.addColorStop(0.85, 'rgba(255, 255, 255, 0.55)');
+    lineGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.strokeStyle = lineGrad;
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.moveTo(marginX, baseY);
+    ctx.lineTo(marginX + totalWidth, baseY);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    for (let i = 0; i < totalBars; i++) {
+      const distFromCenter = Math.abs(i - (totalBars - 1) / 2);
+      const specIndex = Math.min(halfBars - 1, Math.floor(distFromCenter));
+      const edgeTaper = 1 - Math.pow(distFromCenter / halfBars, 2.2) * 0.35;
+      const amp = Math.pow(halfSpectrum[specIndex], 1.2) * edgeTaper;
+      const barH = Math.max(3, amp * maxBarHeight);
+      const x = marginX + i * slotWidth + (slotWidth - barWidth) / 2;
+      const radius = barWidth / 2;
+
+      const barGrad = ctx.createLinearGradient(0, baseY - barH, 0, baseY);
+      barGrad.addColorStop(0, '#ffffff');
+      barGrad.addColorStop(0.6, this.hexToRgba(color, 0.95));
+      barGrad.addColorStop(1, this.hexToRgba(color, 0.65));
+
+      ctx.fillStyle = barGrad;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10 + amp * 12;
+      ctx.beginPath();
+      ctx.roundRect(x, baseY - barH, barWidth, barH, [radius, radius, 0, 0]);
+      ctx.fill();
+
+      const reflH = barH * reflectionRatio;
+      const reflGrad = ctx.createLinearGradient(0, baseY, 0, baseY + reflH);
+      reflGrad.addColorStop(0, this.hexToRgba(color, 0.32));
+      reflGrad.addColorStop(1, this.hexToRgba(color, 0));
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = reflGrad;
+      ctx.beginPath();
+      ctx.roundRect(x, baseY + 1, barWidth, reflH, [0, 0, radius, radius]);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.restore();
+
+    this.drawNcsOverlay(color, playback);
+  }
+
+  drawMonstercat(frequencyData, specs, color = '#00f2ff', playback = null) {
+    this.clear();
+    if (!frequencyData || !specs) return;
+
+    const ctx = this.ctx;
+    const cx = this.width / 2;
+    const cy = this.height / 2;
+    const bass = this.getBassEnergy(frequencyData);
+
+    ctx.save();
+    this.applyCameraTransform(
+      cx,
+      cy,
+      bass,
+      0.5,
+      8,
+      Math.pow(bass, 1.7) * 0.025,
+      0.0005
+    );
+    this.drawBackdrop(cx, cy, bass, color, 0.12);
+    this.updateAndDrawBokeh(bass * 0.65, color);
+
+    const marginX = Math.max(24, this.width * 0.065);
+    const contentWidth = this.width - marginX * 2;
+    const baselineY = this.height * 0.58;
+    const maxBarHeight = this.height * 0.4;
+
+    const barCount = 64;
+    const raw = this.sampleSymmetricSpectrum(frequencyData, barCount, 1.55, 0.48);
+
+    const smoothed = new Float32Array(barCount);
+    for (let i = 0; i < barCount; i++) {
+      const p2 = raw[Math.max(0, i - 2)];
+      const p1 = raw[Math.max(0, i - 1)];
+      const c = raw[i];
+      const n1 = raw[Math.min(barCount - 1, i + 1)];
+      const n2 = raw[Math.min(barCount - 1, i + 2)];
+      smoothed[i] = p2 * 0.1 + p1 * 0.22 + c * 0.36 + n1 * 0.22 + n2 * 0.1;
+    }
+
+    if (!this.monstercatBuffer || this.monstercatBuffer.length !== barCount) {
+      this.monstercatBuffer = new Float32Array(barCount);
+    }
+
+    for (let i = 0; i < barCount; i++) {
+      const target = Math.pow(smoothed[i], 1.18);
+      const rate = target > this.monstercatBuffer[i] ? 0.78 : 0.22;
+      this.monstercatBuffer[i] += (target - this.monstercatBuffer[i]) * rate;
+    }
+
+    const gap = Math.max(2, Math.min(5, contentWidth * 0.0048));
+    const barWidth = Math.max(2, (contentWidth - gap * (barCount - 1)) / barCount);
+
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 12 + bass * 10;
+
+    for (let i = 0; i < barCount; i++) {
+      const amp = this.monstercatBuffer[i];
+      const barH = Math.max(3, amp * maxBarHeight);
+      const x = marginX + i * (barWidth + gap);
+      const y = baselineY - barH;
+      ctx.fillRect(x, y, barWidth, barH);
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.fillStyle = this.hexToRgba(color, 0.35);
+    ctx.fillRect(marginX, baselineY + 1, contentWidth, 2);
+    ctx.restore();
+
+    const infoTop = baselineY + Math.max(16, this.height * 0.04);
+    const coverSize = Math.max(52, Math.min(this.height * 0.21, contentWidth * 0.18, 200));
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = '#0b1120';
+    ctx.fillRect(marginX, infoTop, coverSize, coverSize);
+    ctx.restore();
+
+    if (this.logoImage) {
+      this.drawLogoInSquare(marginX, infoTop, coverSize);
+    } else {
+      ctx.save();
+      const tileGrad = ctx.createLinearGradient(marginX, infoTop, marginX + coverSize, infoTop + coverSize);
+      tileGrad.addColorStop(0, '#111827');
+      tileGrad.addColorStop(1, '#020617');
+      ctx.fillStyle = tileGrad;
+      ctx.fillRect(marginX, infoTop, coverSize, coverSize);
+
+      ctx.fillStyle = color;
+      ctx.fillRect(marginX, infoTop, coverSize, Math.max(3, coverSize * 0.06));
+
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `900 ${Math.round(coverSize * 0.34)}px system-ui, sans-serif`;
+      ctx.fillText('MC', marginX + coverSize / 2, infoTop + coverSize * 0.54);
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.strokeStyle = this.hexToRgba(color, 0.85);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(marginX, infoTop, coverSize, coverSize);
+    ctx.restore();
+
+    const textGap = Math.max(16, coverSize * 0.22);
+    const textX = marginX + coverSize + textGap;
+    const maxTextWidth = Math.max(40, marginX + contentWidth - textX);
+    const peakFreq = this.getPeakFrequency(frequencyData, specs);
+
+    let mainHeading = 'MONSTERCAT';
+    let subHeading = `${peakFreq} HZ • FFT SPECTRUM`;
+
+    if (this.trackTitle) {
+      const separatorMatch = this.trackTitle.match(/\s[-–—]\s/);
+      if (separatorMatch) {
+        const sepIndex = separatorMatch.index;
+        const leftPart = this.trackTitle.slice(0, sepIndex).trim();
+        const rightPart = this.trackTitle.slice(sepIndex + separatorMatch[0].length).trim();
+        if (leftPart && rightPart) {
+          mainHeading = leftPart;
+          subHeading = rightPart;
+        } else {
+          mainHeading = this.trackTitle;
+        }
+      } else {
+        mainHeading = this.trackTitle;
+      }
+    }
+
+    const mainFontSize = Math.round(Math.max(16, Math.min(46, coverSize * 0.38)));
+    const subFontSize = Math.round(Math.max(11, Math.min(24, coverSize * 0.2)));
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    ctx.font = `800 ${mainFontSize}px system-ui, sans-serif`;
+    const displayMain = this.truncateText(mainHeading.toUpperCase(), maxTextWidth);
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'rgba(2, 6, 23, 0.8)';
+    ctx.shadowBlur = 10;
+    ctx.fillText(displayMain, textX, infoTop + coverSize * 0.36);
+
+    ctx.shadowBlur = 0;
+    ctx.font = `500 ${subFontSize}px system-ui, sans-serif`;
+    const displaySub = this.truncateText(subHeading.toUpperCase(), maxTextWidth);
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+    ctx.fillText(displaySub, textX, infoTop + coverSize * 0.72);
+
+    const accentW = Math.min(maxTextWidth, Math.max(36, coverSize * 0.55));
+    ctx.fillStyle = color;
+    ctx.fillRect(textX, infoTop + coverSize * 0.92, accentW, Math.max(2, coverSize * 0.03));
+    ctx.restore();
+
+    ctx.restore();
+
+    this.drawNcsOverlay(color, playback, false);
+  }
 
   drawSpectrum(frequencyData, specs) {
     this.clear();
@@ -1102,7 +1435,6 @@ export class AudioVisualizer {
     }
   }
 
-
   drawWaveform(timeDomainData) {
     this.clear();
     if (!timeDomainData) return;
@@ -1138,5 +1470,4 @@ export class AudioVisualizer {
 
     ctx.stroke();
   }
-
 }
