@@ -115,6 +115,24 @@ h1 {
   background-color: #991b1b;
 }
 
+.controls button.record-btn {
+  background-color: #4f46e5;
+  color: #ffffff;
+}
+
+.controls button.record-btn:hover {
+  background-color: #4338ca;
+}
+
+.controls button.record-btn.recording {
+  background-color: #dc2626;
+  box-shadow: 0 0 14px rgba(220, 38, 38, 0.55);
+}
+
+.controls button.record-btn.recording:hover {
+  background-color: #b91c1c;
+}
+
 .visualizer-section {
   display: flex;
   flex-direction: column;
