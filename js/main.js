@@ -9,6 +9,7 @@ const bgImageInput = document.getElementById('bgImageInput');
 const clearBgBtn = document.getElementById('clearBgBtn');
 const logoImageInput = document.getElementById('logoImageInput');
 const clearLogoBtn = document.getElementById('clearLogoBtn');
+const recordBtn = document.getElementById('recordBtn');
 const canvasWrapper = document.getElementById('canvasWrapper');
 const fullscreenBtn = document.getElementById('fullscreenBtn');
 const audioPlayer = document.getElementById('audioPlayer');
@@ -43,6 +44,9 @@ visualizer.setBlurAmount(Number(blurSlider.value));
 visualizer.setShakeIntensity(Number(shakeSlider.value) / 100);
 
 let animationFrameId = null;
+let mediaRecorder = null;
+let recordedChunks = [];
+let activeVideoStream = null;
 let isScrubbing = false;
 
 visualizer.drawIdle();
@@ -189,6 +193,109 @@ async function togglePlayPause() {
   }
 }
 
+function getSupportedWebmMimeType() {
+  const candidates = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+  ];
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || '';
+}
+
+function resetRecordButton() {
+  recordBtn.classList.remove('recording');
+  recordBtn.textContent = 'Enregistrer (WebM)';
+}
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+  }
+}
+
+async function startRecording() {
+  if (!audioPlayer.src) {
+    setStatus('Chargez une source audio avant de démarrer l\'enregistrement.', true);
+    return;
+  }
+
+  if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
+    setStatus('L\'enregistrement vidéo WebM n\'est pas supporté par ce navigateur.', true);
+    return;
+  }
+
+  try {
+    await engine.resumeContext();
+
+    if (audioPlayer.paused) {
+      await audioPlayer.play();
+    }
+
+    activeVideoStream = canvas.captureStream(60);
+    const audioStream = engine.getAudioStream();
+    const combinedStream = new MediaStream([
+      ...activeVideoStream.getVideoTracks(),
+      ...audioStream.getAudioTracks(),
+    ]);
+
+    const mimeType = getSupportedWebmMimeType();
+    const options = mimeType
+      ? { mimeType, videoBitsPerSecond: 6000000 }
+      : { videoBitsPerSecond: 6000000 };
+
+    recordedChunks = [];
+    mediaRecorder = new MediaRecorder(combinedStream, options);
+
+    mediaRecorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) {
+        recordedChunks.push(event.data);
+      }
+    };
+
+    mediaRecorder.onstop = () => {
+      if (activeVideoStream) {
+        activeVideoStream.getTracks().forEach((track) => track.stop());
+        activeVideoStream = null;
+      }
+
+      if (recordedChunks.length > 0) {
+        const blob = new Blob(recordedChunks, { type: mimeType || 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
+        link.href = url;
+        link.download = `visualiseur-fft-${timestamp}.webm`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setStatus('Enregistrement WebM téléchargé.');
+      }
+
+      recordedChunks = [];
+      mediaRecorder = null;
+      resetRecordButton();
+    };
+
+    mediaRecorder.onerror = (event) => {
+      console.error(event.error);
+      setStatus('Erreur pendant l\'enregistrement WebM.', true);
+      resetRecordButton();
+    };
+
+    mediaRecorder.start(250);
+    recordBtn.classList.add('recording');
+    recordBtn.textContent = 'Arrêter l\'enregistrement';
+    setStatus('Enregistrement WebM en cours...');
+  } catch (err) {
+    console.error(err);
+    setStatus('Impossible de démarrer l\'enregistrement.', true);
+    resetRecordButton();
+  }
+}
+
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0 || !canSeekOnCanvas()) return;
 
@@ -260,6 +367,14 @@ canvas.addEventListener('pointerleave', () => {
     redrawIfIdle();
   }
   canvas.style.cursor = '';
+});
+
+recordBtn.addEventListener('click', () => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    stopRecording();
+  } else {
+    startRecording();
+  }
 });
 
 fileInput.addEventListener('change', async (event) => {
@@ -421,6 +536,7 @@ audioPlayer.addEventListener('seeked', () => {
 
 audioPlayer.addEventListener('pause', stopRenderLoop);
 audioPlayer.addEventListener('ended', () => {
+  stopRecording();
   stopRenderLoop();
   visualizer.setHoverProgress(null);
   canvas.style.cursor = '';
@@ -428,6 +544,7 @@ audioPlayer.addEventListener('ended', () => {
 });
 
 audioPlayer.addEventListener('error', () => {
+  stopRecording();
   setStatus('Erreur lors du chargement de la source audio.', true);
   stopRenderLoop();
 });

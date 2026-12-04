@@ -7,6 +7,7 @@ export class AudioEngine {
     this.audioCtx = null;
     this.sourceNode = null;
     this.analyserNode = null;
+    this.streamDestination = null;
     this.frequencyData = null;
     this.timeDomainData = null;
     this.currentObjectUrl = null;
@@ -23,9 +24,17 @@ export class AudioEngine {
     this.analyserNode.smoothingTimeConstant = this.smoothing;
     this.allocateBuffers();
 
+    this.streamDestination = this.audioCtx.createMediaStreamDestination();
+
     this.sourceNode = this.audioCtx.createMediaElementSource(this.audioElement);
     this.sourceNode.connect(this.analyserNode);
     this.analyserNode.connect(this.audioCtx.destination);
+    this.analyserNode.connect(this.streamDestination);
+  }
+
+  getAudioStream() {
+    this.init();
+    return this.streamDestination.stream;
   }
 
   allocateBuffers() {
