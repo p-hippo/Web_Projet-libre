@@ -251,6 +251,121 @@ export class AudioVisualizer {
     return { h, s: s * 100, l: l * 100 };
   }
 
+  isSpectrumColor(color) {
+    return color === 'spectrum';
+  }
+
+  getFrequencyColor(ratio, alpha = 1, lightness = 56) {
+    const clamped = Math.min(1, Math.max(0, ratio));
+    const hue = clamped * 290;
+    return `hsla(${hue}, 95%, ${lightness}%, ${alpha})`;
+  }
+
+  hslToHex(h, s, l) {
+    const sat = s / 100;
+    const light = l / 100;
+    const c = (1 - Math.abs(2 * light - 1)) * sat;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = light - c / 2;
+
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (h < 60) {
+      r = c; g = x; b = 0;
+    } else if (h < 120) {
+      r = x; g = c; b = 0;
+    } else if (h < 180) {
+      r = 0; g = c; b = x;
+    } else if (h < 240) {
+      r = 0; g = x; b = c;
+    } else if (h < 300) {
+      r = x; g = 0; b = c;
+    } else {
+      r = c; g = 0; b = x;
+    }
+
+    const toHex = (v) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+  }
+
+  getSpectralAccentColor(frequencyData) {
+    if (!frequencyData || frequencyData.length === 0) return '#00f2ff';
+    const maxBin = Math.max(1, Math.floor(frequencyData.length * 0.45));
+    let weightedSum = 0;
+    let totalEnergy = 0;
+
+    for (let i = 0; i < maxBin; i++) {
+      const v = frequencyData[i];
+      weightedSum += i * v;
+      totalEnergy += v;
+    }
+
+    if (totalEnergy < 1) return '#00f2ff';
+    const centroidRatio = Math.min(1, Math.pow(weightedSum / (totalEnergy * maxBin), 0.72));
+    return this.hslToHex(centroidRatio * 290, 92, 56);
+  }
+
+  getAngleFrequencyRatio(angle) {
+    let diff = (angle + Math.PI / 2) % (Math.PI * 2);
+    if (diff < 0) diff += Math.PI * 2;
+    const dist = diff <= Math.PI ? diff : Math.PI * 2 - diff;
+    return dist / Math.PI;
+  }
+
+  createRadialSpectrumGradient(cx, cy, alpha = 1, hueShift = 0, lightness = 56) {
+    const ctx = this.ctx;
+    const stops = [
+      [0.0, 0],
+      [0.125, 42],
+      [0.25, 138],
+      [0.375, 198],
+      [0.5, 288],
+      [0.625, 198],
+      [0.75, 138],
+      [0.875, 42],
+      [1.0, 0],
+    ];
+
+    if (typeof ctx.createConicGradient === 'function') {
+      const grad = ctx.createConicGradient(-Math.PI / 2, cx, cy);
+      for (const [offset, baseHue] of stops) {
+        const hue = (baseHue + hueShift + 360) % 360;
+        grad.addColorStop(offset, `hsla(${hue}, 95%, ${lightness}%, ${alpha})`);
+      }
+      return grad;
+    }
+
+    const span = Math.min(this.width, this.height) * 0.42;
+    const grad = ctx.createLinearGradient(cx, cy - span, cx, cy + span);
+    for (let i = 0; i <= 4; i++) {
+      const offset = i / 4;
+      const hue = (stops[i][1] + hueShift + 360) % 360;
+      grad.addColorStop(offset, `hsla(${hue}, 95%, ${lightness}%, ${alpha})`);
+    }
+    return grad;
+  }
+
+  createHorizontalSpectrumGradient(x0, x1, alpha = 1, mirrored = false, lightness = 56) {
+    const grad = this.ctx.createLinearGradient(x0, 0, x1, 0);
+    if (mirrored) {
+      grad.addColorStop(0.0, `hsla(288, 95%, ${lightness}%, ${alpha})`);
+      grad.addColorStop(0.18, `hsla(198, 95%, ${lightness}%, ${alpha})`);
+      grad.addColorStop(0.35, `hsla(138, 95%, ${lightness}%, ${alpha})`);
+      grad.addColorStop(0.5, `hsla(12, 95%, ${lightness}%, ${alpha})`);
+      grad.addColorStop(0.65, `hsla(138, 95%, ${lightness}%, ${alpha})`);
+      grad.addColorStop(0.82, `hsla(198, 95%, ${lightness}%, ${alpha})`);
+      grad.addColorStop(1.0, `hsla(288, 95%, ${lightness}%, ${alpha})`);
+    } else {
+      grad.addColorStop(0.0, `hsla(0, 95%, ${lightness}%, ${alpha})`);
+      grad.addColorStop(0.22, `hsla(42, 95%, ${lightness}%, ${alpha})`);
+      grad.addColorStop(0.48, `hsla(142, 95%, ${lightness}%, ${alpha})`);
+      grad.addColorStop(0.74, `hsla(200, 95%, ${lightness}%, ${alpha})`);
+      grad.addColorStop(1.0, `hsla(288, 95%, ${lightness}%, ${alpha})`);
+    }
+    return grad;
+  }
+
   clear() {
     this.ctx.fillStyle = '#020617';
     this.ctx.fillRect(0, 0, this.width, this.height);
@@ -390,6 +505,7 @@ export class AudioVisualizer {
 
   updateAndDrawParticles(cx, cy, bass, color, streakMode = false) {
     const ctx = this.ctx;
+    const isSpectrum = this.isSpectrumColor(color);
     const maxDist = Math.hypot(this.width, this.height) * 0.58;
     const boost = streakMode
       ? 1.2 + Math.pow(bass, 2.2) * 24
@@ -409,6 +525,9 @@ export class AudioVisualizer {
       const x = cx + Math.cos(p.angle) * p.distance;
       const y = cy + Math.sin(p.angle) * p.distance;
       const fade = Math.min(1, (maxDist - p.distance) / 100);
+      const particleColor = isSpectrum
+        ? this.getFrequencyColor(this.getAngleFrequencyRatio(p.angle), 1, 60)
+        : color;
 
       ctx.globalAlpha = p.alpha * fade;
 
@@ -416,7 +535,7 @@ export class AudioVisualizer {
         const tailDist = Math.max(0, prevDist - p.speed * (1.8 + bass * 8));
         const tx = cx + Math.cos(p.angle) * tailDist;
         const ty = cy + Math.sin(p.angle) * tailDist;
-        ctx.strokeStyle = i % 3 === 0 ? '#ffffff' : color;
+        ctx.strokeStyle = i % 3 === 0 ? '#ffffff' : particleColor;
         ctx.lineWidth = p.size * (0.7 + bass * 0.5);
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -424,7 +543,7 @@ export class AudioVisualizer {
         ctx.lineTo(x, y);
         ctx.stroke();
       } else {
-        ctx.fillStyle = color;
+        ctx.fillStyle = particleColor;
         ctx.beginPath();
         ctx.arc(x, y, p.size * (1 + bass * 0.5), 0, Math.PI * 2);
         ctx.fill();
@@ -433,8 +552,9 @@ export class AudioVisualizer {
     ctx.restore();
   }
 
-  updateAndDrawBokeh(bass, color) {
+  updateAndDrawBokeh(bass, color, mirrored = false) {
     const ctx = this.ctx;
+    const isSpectrum = this.isSpectrumColor(color);
     const speedBoost = 1 + Math.pow(bass, 1.8) * 3.8;
 
     ctx.save();
@@ -456,7 +576,15 @@ export class AudioVisualizer {
       const alpha = Math.max(0, p.alpha * edgeFade);
 
       const grad = ctx.createRadialGradient(px, py, 0, px, py, r * 2.2);
-      const fill = p.tinted ? this.hexToRgba(color, alpha) : `rgba(255, 255, 255, ${alpha})`;
+      let fill;
+      if (!p.tinted) {
+        fill = `rgba(255, 255, 255, ${alpha})`;
+      } else if (isSpectrum) {
+        const freqRatio = mirrored ? Math.min(1, Math.abs(p.x - 0.5) * 2) : p.x;
+        fill = this.getFrequencyColor(freqRatio, alpha, 62);
+      } else {
+        fill = this.hexToRgba(color, alpha);
+      }
       grad.addColorStop(0, fill);
       grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
 
@@ -613,7 +741,7 @@ export class AudioVisualizer {
     return `${text.slice(0, end)}…`;
   }
 
-  drawNcsOverlay(color, playback, showTitle = true) {
+  drawNcsOverlay(color, playback, showTitle = true, accentColor = null) {
     const ctx = this.ctx;
     const currentTime = playback ? playback.currentTime : 0;
     const duration = playback ? playback.duration : 0;
@@ -681,9 +809,12 @@ export class AudioVisualizer {
 
     if (progress > 0 || isHovering) {
       const fillWidth = Math.max(barHeight, bounds.width * progress);
+      const isSpectrum = this.isSpectrumColor(color);
       ctx.save();
-      ctx.fillStyle = color;
-      ctx.shadowColor = color;
+      ctx.fillStyle = isSpectrum
+        ? this.createHorizontalSpectrumGradient(bounds.x, bounds.x + bounds.width, 1)
+        : color;
+      ctx.shadowColor = isSpectrum ? (accentColor || '#00f2ff') : color;
       ctx.shadowBlur = 10;
       if (progress > 0) {
         ctx.beginPath();
@@ -711,10 +842,12 @@ export class AudioVisualizer {
     const cx = this.width / 2;
     const cy = this.height * 0.465;
     const bass = this.getBassEnergy(frequencyData);
+    const isSpectrum = this.isSpectrumColor(color);
+    const accentColor = isSpectrum ? this.getSpectralAccentColor(frequencyData) : color;
 
     ctx.save();
     this.applyCameraTransform(cx, cy, bass, 0.45, 14, 0, 0.001);
-    this.drawBackdrop(cx, cy, bass, color, 0);
+    this.drawBackdrop(cx, cy, bass, accentColor, isSpectrum ? 0.16 : 0);
     this.updateAndDrawParticles(cx, cy, bass, color, false);
 
     const minDim = Math.min(this.width, this.height);
@@ -728,11 +861,15 @@ export class AudioVisualizer {
 
     ctx.save();
     this.traceSmoothClosedPath(outerPoints);
-    ctx.shadowColor = color;
+    ctx.shadowColor = accentColor;
     ctx.shadowBlur = 24 + bass * 18;
-    ctx.fillStyle = this.hexToRgba(color, 0.16);
+    ctx.fillStyle = isSpectrum
+      ? this.createRadialSpectrumGradient(cx, cy, 0.22)
+      : this.hexToRgba(color, 0.16);
     ctx.fill();
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = isSpectrum
+      ? this.createRadialSpectrumGradient(cx, cy, 1)
+      : color;
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.restore();
@@ -741,7 +878,7 @@ export class AudioVisualizer {
     this.traceSmoothClosedPath(secondaryPoints);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.lineWidth = 1.5;
-    ctx.shadowColor = color;
+    ctx.shadowColor = accentColor;
     ctx.shadowBlur = 10;
     ctx.stroke();
     ctx.restore();
@@ -752,6 +889,9 @@ export class AudioVisualizer {
     for (let i = 0; i < outerPoints.length; i += 2) {
       const p = outerPoints[i];
       if (p.amplitude < 0.04) continue;
+      if (isSpectrum) {
+        ctx.strokeStyle = this.getFrequencyColor(this.getAngleFrequencyRatio(p.angle), 0.92, 72);
+      }
       const startX = cx + Math.cos(p.angle) * radius;
       const startY = cy + Math.sin(p.angle) * radius;
       ctx.beginPath();
@@ -776,8 +916,10 @@ export class AudioVisualizer {
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.lineWidth = 3;
-    ctx.strokeStyle = '#ffffff';
-    ctx.shadowColor = color;
+    ctx.strokeStyle = isSpectrum
+      ? this.createRadialSpectrumGradient(cx, cy, 1, 0, 68)
+      : '#ffffff';
+    ctx.shadowColor = accentColor;
     ctx.shadowBlur = 16;
     ctx.stroke();
     ctx.restore();
@@ -800,7 +942,7 @@ export class AudioVisualizer {
 
     ctx.restore();
 
-    this.drawNcsOverlay(color, playback);
+    this.drawNcsOverlay(color, playback, true, accentColor);
   }
 
   drawTrapNation(frequencyData, specs, color = '#ff6b00', playback = null) {
@@ -811,6 +953,8 @@ export class AudioVisualizer {
     const cx = this.width / 2;
     const cy = this.height * 0.465;
     const bass = this.getBassEnergy(frequencyData);
+    const isSpectrum = this.isSpectrumColor(color);
+    const accentColor = isSpectrum ? this.getSpectralAccentColor(frequencyData) : color;
 
     ctx.save();
     this.applyCameraTransform(
@@ -822,8 +966,8 @@ export class AudioVisualizer {
       Math.pow(bass, 1.9) * 0.05,
       0.0011
     );
-    this.drawBackdrop(cx, cy, bass, color, 0.18);
-    this.updateAndDrawParticles(cx, cy, bass, '#ffffff', false);
+    this.drawBackdrop(cx, cy, bass, accentColor, 0.18);
+    this.updateAndDrawParticles(cx, cy, bass, isSpectrum ? color : '#ffffff', false);
 
     const minDim = Math.min(this.width, this.height);
     const baseRadius = minDim * 0.185;
@@ -833,8 +977,8 @@ export class AudioVisualizer {
     const halfCount = 64;
     const rawSpectrum = this.sampleSymmetricSpectrum(frequencyData, halfCount, 1.35, 0.44);
 
-    const baseHsl = this.hexToHsl(color);
-    const isNeutral = baseHsl.s < 12;
+    const baseHsl = this.hexToHsl(accentColor);
+    const isNeutral = !isSpectrum && baseHsl.s < 12;
     const rainbowFallback = ['#ff007f', '#7c3aed', '#00d9ff', '#ff9900', '#ffffff'];
 
     const layerSpecs = [
@@ -859,16 +1003,29 @@ export class AudioVisualizer {
         buf[i] += (target - buf[i]) * rate;
       }
 
-      let layerColor;
+      let layerFill;
+      let layerShadow;
       if (cfg.isWhite) {
-        layerColor = '#ffffff';
+        layerFill = '#ffffff';
+        layerShadow = isSpectrum ? accentColor : '#ffffff';
+      } else if (isSpectrum) {
+        layerFill = this.createRadialSpectrumGradient(
+          cx,
+          cy,
+          1,
+          cfg.hueShift * 0.22,
+          50 + l * 3
+        );
+        layerShadow = accentColor;
       } else if (isNeutral) {
-        layerColor = rainbowFallback[l];
+        layerFill = rainbowFallback[l];
+        layerShadow = rainbowFallback[l];
       } else {
         const shiftedHue = (baseHsl.h + cfg.hueShift + 360) % 360;
         const sat = Math.max(78, baseHsl.s);
         const light = Math.min(62, Math.max(48, baseHsl.l));
-        layerColor = `hsl(${shiftedHue}, ${sat}%, ${light}%)`;
+        layerFill = `hsl(${shiftedHue}, ${sat}%, ${light}%)`;
+        layerShadow = layerFill;
       }
 
       const layerRadius = radius + (layerSpecs.length - 1 - l) * 2.5;
@@ -877,8 +1034,8 @@ export class AudioVisualizer {
       ctx.save();
       this.traceSmoothClosedPath(points);
       ctx.globalAlpha = cfg.alpha;
-      ctx.fillStyle = layerColor;
-      ctx.shadowColor = layerColor;
+      ctx.fillStyle = layerFill;
+      ctx.shadowColor = layerShadow;
       ctx.shadowBlur = cfg.blur + bass * 10;
       ctx.fill();
       ctx.restore();
@@ -899,8 +1056,10 @@ export class AudioVisualizer {
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.lineWidth = 3.5;
-    ctx.strokeStyle = '#ffffff';
-    ctx.shadowColor = isNeutral ? '#00d9ff' : color;
+    ctx.strokeStyle = isSpectrum
+      ? this.createRadialSpectrumGradient(cx, cy, 1, 0, 66)
+      : '#ffffff';
+    ctx.shadowColor = isNeutral ? '#00d9ff' : accentColor;
     ctx.shadowBlur = 18;
     ctx.stroke();
     ctx.restore();
@@ -923,7 +1082,7 @@ export class AudioVisualizer {
 
     ctx.restore();
 
-    this.drawNcsOverlay(isNeutral ? '#00d9ff' : color, playback);
+    this.drawNcsOverlay(isNeutral ? '#00d9ff' : color, playback, true, accentColor);
   }
 
   drawDSG(frequencyData, specs, color = '#ef4444', playback = null) {
@@ -934,6 +1093,8 @@ export class AudioVisualizer {
     const cx = this.width / 2;
     const cy = this.height * 0.465;
     const bass = this.getBassEnergy(frequencyData);
+    const isSpectrum = this.isSpectrumColor(color);
+    const accentColor = isSpectrum ? this.getSpectralAccentColor(frequencyData) : color;
 
     this.ringRotation += 0.005 + Math.pow(bass, 2) * 0.045;
 
@@ -947,7 +1108,7 @@ export class AudioVisualizer {
       Math.pow(bass, 2.1) * 0.075,
       0.0014
     );
-    this.drawBackdrop(cx, cy, bass, color, 0.24);
+    this.drawBackdrop(cx, cy, bass, accentColor, 0.24);
     this.updateAndDrawParticles(cx, cy, bass, color, true);
 
     const minDim = Math.min(this.width, this.height);
@@ -962,7 +1123,9 @@ export class AudioVisualizer {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(this.ringRotation);
-    ctx.strokeStyle = this.hexToRgba(color, 0.35 + bass * 0.45);
+    ctx.strokeStyle = isSpectrum
+      ? this.createRadialSpectrumGradient(0, 0, 0.45 + bass * 0.45)
+      : this.hexToRgba(color, 0.35 + bass * 0.45);
     ctx.lineWidth = 2;
     ctx.setLineDash([14, 10]);
     ctx.beginPath();
@@ -991,9 +1154,13 @@ export class AudioVisualizer {
       const x2 = cx + cos * outerR;
       const y2 = cy + sin * outerR;
 
-      ctx.strokeStyle = color;
+      const barColor = isSpectrum
+        ? this.getFrequencyColor(mirrorIndex / (halfCount - 1), 1, 52 + amp * 12)
+        : color;
+
+      ctx.strokeStyle = barColor;
       ctx.lineWidth = barThickness;
-      ctx.shadowColor = color;
+      ctx.shadowColor = barColor;
       ctx.shadowBlur = 12 + amp * 16;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
@@ -1044,8 +1211,10 @@ export class AudioVisualizer {
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.lineWidth = 4;
-    ctx.strokeStyle = color;
-    ctx.shadowColor = color;
+    ctx.strokeStyle = isSpectrum
+      ? this.createRadialSpectrumGradient(cx, cy, 1)
+      : color;
+    ctx.shadowColor = accentColor;
     ctx.shadowBlur = 22 + bass * 20;
     ctx.stroke();
 
@@ -1064,7 +1233,7 @@ export class AudioVisualizer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = color;
+      ctx.shadowColor = accentColor;
       ctx.shadowBlur = 12;
       ctx.font = `900 ${Math.round(baseRadius * 0.36)}px system-ui, sans-serif`;
       ctx.fillText('DSG', cx, cy - 8);
@@ -1078,7 +1247,7 @@ export class AudioVisualizer {
 
     ctx.restore();
 
-    this.drawNcsOverlay(color, playback);
+    this.drawNcsOverlay(color, playback, true, accentColor);
   }
 
   drawSyrex(frequencyData, specs, color = '#f472b6', playback = null) {
@@ -1089,6 +1258,8 @@ export class AudioVisualizer {
     const cx = this.width / 2;
     const cy = this.height / 2;
     const bass = this.getBassEnergy(frequencyData);
+    const isSpectrum = this.isSpectrumColor(color);
+    const accentColor = isSpectrum ? this.getSpectralAccentColor(frequencyData) : color;
 
     ctx.save();
     this.applyCameraTransform(
@@ -1100,8 +1271,8 @@ export class AudioVisualizer {
       Math.pow(bass, 1.5) * 0.04,
       0.0004
     );
-    this.drawBackdrop(cx, cy, bass, color, 0.16);
-    this.updateAndDrawBokeh(bass, color);
+    this.drawBackdrop(cx, cy, bass, accentColor, 0.16);
+    this.updateAndDrawBokeh(bass, color, true);
 
     const minDim = Math.min(this.width, this.height);
 
@@ -1122,8 +1293,10 @@ export class AudioVisualizer {
       ctx.beginPath();
       ctx.arc(cx, logoY, logoRadius, 0, Math.PI * 2);
       ctx.lineWidth = 2.5;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-      ctx.shadowColor = color;
+      ctx.strokeStyle = isSpectrum
+        ? this.createRadialSpectrumGradient(cx, logoY, 0.95, 0, 68)
+        : 'rgba(255, 255, 255, 0.92)';
+      ctx.shadowColor = accentColor;
       ctx.shadowBlur = 18 + bass * 16;
       ctx.stroke();
       ctx.restore();
@@ -1143,14 +1316,24 @@ export class AudioVisualizer {
 
     ctx.save();
     const lineGrad = ctx.createLinearGradient(marginX, baseY, marginX + totalWidth, baseY);
-    lineGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    lineGrad.addColorStop(0.15, 'rgba(255, 255, 255, 0.55)');
-    lineGrad.addColorStop(0.5, '#ffffff');
-    lineGrad.addColorStop(0.85, 'rgba(255, 255, 255, 0.55)');
-    lineGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    if (isSpectrum) {
+      lineGrad.addColorStop(0, 'hsla(288, 95%, 60%, 0)');
+      lineGrad.addColorStop(0.18, 'hsla(200, 95%, 62%, 0.75)');
+      lineGrad.addColorStop(0.35, 'hsla(138, 95%, 60%, 0.85)');
+      lineGrad.addColorStop(0.5, 'hsla(12, 95%, 64%, 1)');
+      lineGrad.addColorStop(0.65, 'hsla(138, 95%, 60%, 0.85)');
+      lineGrad.addColorStop(0.82, 'hsla(200, 95%, 62%, 0.75)');
+      lineGrad.addColorStop(1, 'hsla(288, 95%, 60%, 0)');
+    } else {
+      lineGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      lineGrad.addColorStop(0.15, 'rgba(255, 255, 255, 0.55)');
+      lineGrad.addColorStop(0.5, '#ffffff');
+      lineGrad.addColorStop(0.85, 'rgba(255, 255, 255, 0.55)');
+      lineGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    }
     ctx.strokeStyle = lineGrad;
     ctx.lineWidth = 1.5;
-    ctx.shadowColor = color;
+    ctx.shadowColor = accentColor;
     ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.moveTo(marginX, baseY);
@@ -1167,14 +1350,25 @@ export class AudioVisualizer {
       const barH = Math.max(3, amp * maxBarHeight);
       const x = marginX + i * slotWidth + (slotWidth - barWidth) / 2;
       const radius = barWidth / 2;
+      const freqRatio = specIndex / (halfBars - 1);
+
+      const barMid = isSpectrum
+        ? this.getFrequencyColor(freqRatio, 0.95, 58)
+        : this.hexToRgba(color, 0.95);
+      const barBottom = isSpectrum
+        ? this.getFrequencyColor(freqRatio, 0.68, 52)
+        : this.hexToRgba(color, 0.65);
+      const barGlow = isSpectrum
+        ? this.getFrequencyColor(freqRatio, 1, 56)
+        : color;
 
       const barGrad = ctx.createLinearGradient(0, baseY - barH, 0, baseY);
       barGrad.addColorStop(0, '#ffffff');
-      barGrad.addColorStop(0.6, this.hexToRgba(color, 0.95));
-      barGrad.addColorStop(1, this.hexToRgba(color, 0.65));
+      barGrad.addColorStop(0.6, barMid);
+      barGrad.addColorStop(1, barBottom);
 
       ctx.fillStyle = barGrad;
-      ctx.shadowColor = color;
+      ctx.shadowColor = barGlow;
       ctx.shadowBlur = 10 + amp * 12;
       ctx.beginPath();
       ctx.roundRect(x, baseY - barH, barWidth, barH, [radius, radius, 0, 0]);
@@ -1182,8 +1376,11 @@ export class AudioVisualizer {
 
       const reflH = barH * reflectionRatio;
       const reflGrad = ctx.createLinearGradient(0, baseY, 0, baseY + reflH);
-      reflGrad.addColorStop(0, this.hexToRgba(color, 0.32));
-      reflGrad.addColorStop(1, this.hexToRgba(color, 0));
+      reflGrad.addColorStop(
+        0,
+        isSpectrum ? this.getFrequencyColor(freqRatio, 0.34, 56) : this.hexToRgba(color, 0.32)
+      );
+      reflGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
 
       ctx.shadowBlur = 0;
       ctx.fillStyle = reflGrad;
@@ -1195,7 +1392,7 @@ export class AudioVisualizer {
 
     ctx.restore();
 
-    this.drawNcsOverlay(color, playback);
+    this.drawNcsOverlay(color, playback, true, accentColor);
   }
 
   drawMonstercat(frequencyData, specs, color = '#00f2ff', playback = null) {
@@ -1206,6 +1403,8 @@ export class AudioVisualizer {
     const cx = this.width / 2;
     const cy = this.height / 2;
     const bass = this.getBassEnergy(frequencyData);
+    const isSpectrum = this.isSpectrumColor(color);
+    const accentColor = isSpectrum ? this.getSpectralAccentColor(frequencyData) : color;
 
     ctx.save();
     this.applyCameraTransform(
@@ -1217,8 +1416,8 @@ export class AudioVisualizer {
       Math.pow(bass, 1.7) * 0.025,
       0.0005
     );
-    this.drawBackdrop(cx, cy, bass, color, 0.12);
-    this.updateAndDrawBokeh(bass * 0.65, color);
+    this.drawBackdrop(cx, cy, bass, accentColor, 0.12);
+    this.updateAndDrawBokeh(bass * 0.65, color, false);
 
     const marginX = Math.max(24, this.width * 0.065);
     const contentWidth = this.width - marginX * 2;
@@ -1261,12 +1460,19 @@ export class AudioVisualizer {
       const barH = Math.max(3, amp * maxBarHeight);
       const x = marginX + i * (barWidth + gap);
       const y = baselineY - barH;
+      if (isSpectrum) {
+        const barColor = this.getFrequencyColor(i / (barCount - 1), 1, 54 + amp * 10);
+        ctx.fillStyle = barColor;
+        ctx.shadowColor = barColor;
+      }
       ctx.fillRect(x, y, barWidth, barH);
     }
     ctx.restore();
 
     ctx.save();
-    ctx.fillStyle = this.hexToRgba(color, 0.35);
+    ctx.fillStyle = isSpectrum
+      ? this.createHorizontalSpectrumGradient(marginX, marginX + contentWidth, 0.5)
+      : this.hexToRgba(color, 0.35);
     ctx.fillRect(marginX, baselineY + 1, contentWidth, 2);
     ctx.restore();
 
@@ -1290,7 +1496,9 @@ export class AudioVisualizer {
       ctx.fillStyle = tileGrad;
       ctx.fillRect(marginX, infoTop, coverSize, coverSize);
 
-      ctx.fillStyle = color;
+      ctx.fillStyle = isSpectrum
+        ? this.createHorizontalSpectrumGradient(marginX, marginX + coverSize, 1)
+        : color;
       ctx.fillRect(marginX, infoTop, coverSize, Math.max(3, coverSize * 0.06));
 
       ctx.fillStyle = '#ffffff';
@@ -1302,7 +1510,9 @@ export class AudioVisualizer {
     }
 
     ctx.save();
-    ctx.strokeStyle = this.hexToRgba(color, 0.85);
+    ctx.strokeStyle = isSpectrum
+      ? this.createHorizontalSpectrumGradient(marginX, marginX + coverSize, 0.9)
+      : this.hexToRgba(color, 0.85);
     ctx.lineWidth = 2;
     ctx.strokeRect(marginX, infoTop, coverSize, coverSize);
     ctx.restore();
@@ -1353,20 +1563,23 @@ export class AudioVisualizer {
     ctx.fillText(displaySub, textX, infoTop + coverSize * 0.72);
 
     const accentW = Math.min(maxTextWidth, Math.max(36, coverSize * 0.55));
-    ctx.fillStyle = color;
+    ctx.fillStyle = isSpectrum
+      ? this.createHorizontalSpectrumGradient(textX, textX + accentW, 1)
+      : color;
     ctx.fillRect(textX, infoTop + coverSize * 0.92, accentW, Math.max(2, coverSize * 0.03));
     ctx.restore();
 
     ctx.restore();
 
-    this.drawNcsOverlay(color, playback, false);
+    this.drawNcsOverlay(color, playback, false, accentColor);
   }
 
-  drawSpectrum(frequencyData, specs) {
+  drawSpectrum(frequencyData, specs, color = null) {
     this.clear();
     if (!frequencyData || !specs) return;
 
     const ctx = this.ctx;
+    const isSpectrum = this.isSpectrumColor(color);
     const paddingTop = 28;
     const paddingBottom = 26;
     const plotHeight = this.height - paddingTop - paddingBottom;
@@ -1398,9 +1611,12 @@ export class AudioVisualizer {
       const x = i * barWidth;
       const y = paddingTop + (plotHeight - barHeight);
 
-      const hue = 195 + (i / binCount) * 115;
+      const hue = isSpectrum
+        ? (i / binCount) * 290
+        : 195 + (i / binCount) * 115;
+      const sat = isSpectrum ? 92 : 85;
       const lightness = 45 + normalized * 20;
-      ctx.fillStyle = `hsl(${hue}, 85%, ${lightness}%)`;
+      ctx.fillStyle = `hsl(${hue}, ${sat}%, ${lightness}%)`;
 
       ctx.fillRect(x, y, Math.ceil(barWidth), barHeight);
     }
@@ -1435,7 +1651,7 @@ export class AudioVisualizer {
     }
   }
 
-  drawWaveform(timeDomainData) {
+  drawWaveform(timeDomainData, color = null) {
     this.clear();
     if (!timeDomainData) return;
 
@@ -1449,7 +1665,9 @@ export class AudioVisualizer {
     ctx.lineTo(this.width, midY);
     ctx.stroke();
 
-    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeStyle = this.isSpectrumColor(color)
+      ? this.createHorizontalSpectrumGradient(0, this.width, 1)
+      : '#38bdf8';
     ctx.lineWidth = 2;
     ctx.beginPath();
 

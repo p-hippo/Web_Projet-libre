@@ -106,10 +106,10 @@ function renderSingleFrame() {
   } else if (mode === 'fft') {
     const frequencies = engine.getFrequencyData();
     const specs = engine.getAudioSpecs();
-    visualizer.drawSpectrum(frequencies, specs);
+    visualizer.drawSpectrum(frequencies, specs, themeSelect.value);
   } else {
     const waveform = engine.getTimeDomainData();
-    visualizer.drawWaveform(waveform);
+    visualizer.drawWaveform(waveform, themeSelect.value);
   }
 }
 
